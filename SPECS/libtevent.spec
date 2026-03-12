@@ -1,23 +1,41 @@
-Name: libtevent
-Version: 0.9.39
-Release: 1%{?dist}
-Group: System Environment/Daemons
-Summary: The tevent library
-License: LGPLv3+
-URL: http://tevent.samba.org/
-Source: http://samba.org/ftp/tevent/tevent-%{version}.tar.gz
-BuildRoot: %(mktemp -ud %{_tmppath}/%{name}-%{version}-%{release}-XXXXXX)
+## START: Set by rpmautospec
+## (rpmautospec version 0.8.2)
+## RPMAUTOSPEC: autorelease, autochangelog
+%define autorelease(e:s:pb:n) %{?-p:0.}%{lua:
+    release_number = 3;
+    base_release_number = tonumber(rpm.expand("%{?-b*}%{!?-b:1}"));
+    print(release_number + base_release_number - 1);
+}%{?-e:.%{-e*}}%{?-s:.%{-s*}}%{!?-n:%{?dist}}
+## END: Set by rpmautospec
 
-BuildRequires: libtalloc-devel >= 2.1.1
-BuildRequires: python-devel
-BuildRequires: pytalloc-devel >= 2.1.1
-BuildRequires: doxygen
-BuildRequires: docbook-style-xsl
-BuildRequires: libxslt
+%global talloc_version 2.4.3
 
-Provides: bundled(libreplace)
+Name:           libtevent
+Version:        0.17.1
+Release:        %autorelease
+Summary:        The tevent library
+License:        LGPL-3.0-or-later
+URL:            http://tevent.samba.org/
+Source0:        http://samba.org/ftp/tevent/tevent-%{version}.tar.gz
+Source1:        http://samba.org/ftp/tevent/tevent-%{version}.tar.asc
+# gpg2 --no-default-keyring --keyring ./tevent.keyring --recv-keys 9147A339719518EE9011BCB54793916113084025
+Source2:        tevent.keyring
 
 # Patches
+
+BuildRequires: docbook-style-xsl
+BuildRequires: doxygen
+BuildRequires: gcc
+BuildRequires: gnupg2
+BuildRequires: libcmocka-devel >= 1.1.3
+BuildRequires: libtalloc-devel >= %{talloc_version}
+BuildRequires: libxslt
+BuildRequires: make
+BuildRequires: python3-devel
+BuildRequires: python3-talloc-devel >= %{talloc_version}
+
+Provides: bundled(libreplace)
+Obsoletes: python2-tevent < 0.10.0-1
 
 %description
 Tevent is an event system based on the talloc memory management library.
@@ -27,154 +45,333 @@ Tevent also provide helpers to deal with asynchronous code providing the
 tevent_req (Tevent Request) functions.
 
 %package devel
-Group: Development/Libraries
-Summary: Developer tools for the Tevent library
+Summary:        Developer tools for the Tevent library
+
 Requires: libtevent%{?_isa} = %{version}-%{release}
-Requires: libtalloc-devel%{?_isa} >= 2.0.7
-Requires: pkgconfig
+Requires: libtalloc-devel%{?_isa} >= %{talloc_version}
 
 %description devel
 Header files needed to develop programs that link against the Tevent library.
 
 
-%package -n python-tevent
-Group: Development/Libraries
-Summary: Python bindings for the Tevent library
-Requires: libtevent%{?_isa} = %{version}-%{release}
+%package -n python3-tevent
+Summary:        Python 3 bindings for the Tevent library
 
-%description -n python-tevent
-Python bindings for libtevent
+Requires: libtevent%{?_isa} = %{version}-%{release}
+%{?python_provide:%python_provide python3-tevent}
+
+%description -n python3-tevent
+Python 3 bindings for libtevent
 
 %prep
-# Update timestamps on the files touched by a patch, to avoid non-equal
-# .pyc/.pyo files across the multilib peers within a build, where "Level"
-# is the patch prefix option (e.g. -p1)
-# Taken from specfile for python-simplejson
-UpdateTimestamps() {
-  Level=$1
-  PatchFile=$2
-
-  # Locate the affected files:
-  for f in $(diffstat $Level -l $PatchFile); do
-    # Set the files to have the same timestamp as that of the patch:
-    touch -r $PatchFile $f
-  done
-}
-
-%setup -q -n tevent-%{version}
-
-for p in %patches ; do
-    %__patch -p3 -i $p
-    UpdateTimestamps -p3 $p
-done 
+zcat %{SOURCE0} | gpgv2 --quiet --keyring %{SOURCE2} %{SOURCE1} -
+%autosetup -n tevent-%{version} -p1
 
 %build
-export PYTHON=/usr/bin/python2
+# workaround https://gitlab.com/ita1024/waf/-/issues/2472
+export PYTHONARCHDIR=%{python3_sitearch}
 %configure --disable-rpath \
            --bundled-libraries=NONE \
            --builtin-libraries=replace
 
-make %{?_smp_mflags} V=1
+%make_build
 
 doxygen doxy.config
 
+%check
+%make_build check
+
 %install
-rm -rf $RPM_BUILD_ROOT
-
-export PYTHON=/usr/bin/python2
-make install DESTDIR=$RPM_BUILD_ROOT
-
-# Shared libraries need to be marked executable for
-# rpmbuild to strip them and include them in debuginfo
-find $RPM_BUILD_ROOT -name "*.so*" -exec chmod -c +x {} \;
-
-rm -f $RPM_BUILD_ROOT%{_libdir}/libtevent.a
+%make_install
 
 # Install API docs
 rm -f doc/man/man3/todo*
-mkdir -p $RPM_BUILD_ROOT/%{_mandir}
-cp -a doc/man/* $RPM_BUILD_ROOT/%{_mandir}
-
-%clean
-rm -rf $RPM_BUILD_ROOT
+install -d -m0755 %{buildroot}%{_mandir}
+cp -a doc/man/man3 %{buildroot}%{_mandir}
 
 %files
-%defattr(-,root,root,-)
+%license LICENSE
 %{_libdir}/libtevent.so.*
 
 %files devel
-%defattr(-,root,root,-)
 %{_includedir}/tevent.h
 %{_libdir}/libtevent.so
 %{_libdir}/pkgconfig/tevent.pc
 %{_mandir}/man3/tevent*.gz
 
-%files -n python-tevent
-%defattr(-,root,root,-)
-%{python_sitearch}/tevent.py*
-%{python_sitearch}/_tevent.so
+%files -n python3-tevent
+%{python3_sitearch}/tevent.py
+%{python3_sitearch}/__pycache__/tevent.*
+%{python3_sitearch}/_tevent.cpython*.so
 
-%post -p /sbin/ldconfig
-
-%postun -p /sbin/ldconfig
+%ldconfig_scriptlets
 
 %changelog
-* Fri Aug  2 2019 Jakub Hrozek <jhrozek@redhat.com> - 0.9.39-1
-- Resolves: #1736006 - Rebase libtevent to version 0.9.39 for Samba
+## START: Generated by rpmautospec
+* Fri Sep 19 2025 Python Maint <python-maint@redhat.com> - 0.17.1-3
+- Rebuilt for Python 3.14.0rc3 bytecode
 
-* Wed Jan 16 2019 Jakub Hrozek <jhrozek@redhat.com> - 0.9.37-1
-- Resolves: #1658748 - Rebase libtevent to version 0.9.37 for Samba
+* Mon Aug 18 2025 Python Maint <python-maint@redhat.com> - 0.17.1-2
+- Rebuilt for Python 3.14.0rc2 bytecode
 
-* Tue Apr 10 2018 Jakub Hrozek <jhrozek@redhat.com> - 0.9.36
-- Resolves: #1558494 - Rebase tevent to the latest available upstream release
+* Mon Aug 11 2025 Günther Deschner <gd@samba.org> - 0.17.1-1
+- rhbz#2387081 - libtevent-0.17.1 is available
 
-* Thu Nov 16 2017 Jakub Hrozek <jhrozek@redhat.com> - 0.9.34-1
-- Resolves: #1512414 - tevent can cause a Samba file corruption bug under
-                       heavy threaded load
+* Thu Jul 24 2025 Fedora Release Engineering <releng@fedoraproject.org> - 0.16.2-4
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_43_Mass_Rebuild
 
-* Sun Oct 15 2017 Jakub Hrozek <jhrozek@redhat.com> - 0.9.33-1
-- Resolves: #1470054 - Rebase libtevent to enable samba rebase to version
-                       4.7.x
+* Mon Jun 02 2025 Python Maint <python-maint@redhat.com> - 0.16.2-3
+- Rebuilt for Python 3.14
 
-* Tue Feb 14 2017 Jakub Hrozek <jhrozek@redhat.com> - 0.9.31-1
-- Resolves: #1393812 - Rebase libtevent in RHEL-7.4 to version 4.6.x
+* Fri Feb 14 2025 Andreas Schneider <asn@cryptomilk.org> - 0.16.2-2
+- Add LICENSE file
+- rhbz#2315735
 
-* Thu Jun  9 2016 Jakub Hrozek <jhrozek@redhat.com> - 0.9.28-1
-- Resolves: #1320247 - Rebase libtevent to version 0.9.28
+* Thu Feb 06 2025 Günther Deschner <gd@samba.org> - 0.16.2-1
+- rhbz#2344174 - libtevent-0.16.2 is available
 
-* Mon Apr  4 2016 Jakub Hrozek <jhrozek@redhat.com> - 0.9.26-2
-- Resolves: #1309439 - libtevent leaks memory during signal handling
+* Fri Jan 17 2025 Fedora Release Engineering <releng@fedoraproject.org> - 0.16.1-7
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_42_Mass_Rebuild
 
-* Fri Apr  1 2016 Jakub Hrozek <jhrozek@redhat.com> - 0.9.26-1
-- Rebase libtevent to 0.9.26
-- Related: rhbz#1322691
+* Thu Jul 18 2024 Fedora Release Engineering <releng@fedoraproject.org> - 0.16.1-4
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_41_Mass_Rebuild
+
+* Fri Jun 07 2024 Python Maint <python-maint@redhat.com> - 0.16.1-3
+- Rebuilt for Python 3.13
+
+* Wed Apr 24 2024 Pavel Filipenský <pfilipen@redhat.com> - 0.16.1-2
+- Cleanup spec file
+
+* Mon Jan 29 2024 Guenther Deschner <gdeschner@redhat.com> - 0.16.1-1
+- rhbz#2260956 - libtevent-0.16.1 is available
+
+* Thu Jan 25 2024 Fedora Release Engineering <releng@fedoraproject.org> - 0.16.0-3
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_40_Mass_Rebuild
+
+* Sun Jan 21 2024 Fedora Release Engineering <releng@fedoraproject.org> - 0.16.0-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_40_Mass_Rebuild
+
+* Fri Oct 27 2023 Andreas Schneider <asn@redhat.com> - 0.16.0-1
+- Update to version 0.16.0
+- resolves: rhbz#2244376
+
+* Mon Aug 07 2023 Guenther Deschner <gdeschner@redhat.com> - 0.15.0-1
+- rhbz#2224332 - libtevent-0.15.0 is available
+
+* Thu Jul 20 2023 Fedora Release Engineering <releng@fedoraproject.org> - 0.14.1-3
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_39_Mass_Rebuild
+
+* Tue Jun 13 2023 Python Maint <python-maint@redhat.com> - 0.14.1-2
+- Rebuilt for Python 3.12
+
+* Thu Feb 23 2023 Pavel Filipenský <pfilipen@redhat.com> -0.14.1-1
+- SPDX migration
+
+* Thu Feb 16 2023 Guenther Deschner <gdeschner@redhat.com> - 0.14.1-1
+- rhbz#2166867 - libtevent-0.14.1 is available
+
+* Fri Jan 20 2023 Andreas Schneider <asn@redhat.com> - 0.14.0-1
+- Update to version 0.14.0
+
+* Thu Jan 19 2023 Fedora Release Engineering <releng@fedoraproject.org> - 0.13.0-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_38_Mass_Rebuild
+
+* Mon Aug 08 2022 Guenther Deschner <gdeschner@redhat.com> - 0.13.0-1
+- rhbz#2114634 - libtevent-0.13.0 is available
+
+* Thu Jul 21 2022 Fedora Release Engineering <releng@fedoraproject.org> - 0.12.1-3
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_37_Mass_Rebuild
+
+* Mon Jun 13 2022 Python Maint <python-maint@redhat.com> - 0.12.1-2
+- Rebuilt for Python 3.11
+
+* Fri Jun 10 2022 Andreas Schneider <asn@redhat.com> - 0.12.1-1
+- Update to version 0.12.1
+- resolves: rhbz#2095120
+
+* Mon May 02 2022 Pavel Filipenský <pfilipen@redhat.com> - 0.12.0-0
+- Update to version 0.12.0
+
+* Thu Jan 20 2022 Fedora Release Engineering <releng@fedoraproject.org> - 0.11.0-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_36_Mass_Rebuild
+
+* Thu Jul 22 2021 Fedora Release Engineering <releng@fedoraproject.org> - 0.11.0-1
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_35_Mass_Rebuild
+
+* Fri Jul 09 2021 Andreas Schneider <asn@redhat.com> - 0.11.0-0
+- Update to version 0.11.0
+
+* Fri Jun 04 2021 Python Maint <python-maint@redhat.com> - 0.10.2-8
+- Rebuilt for Python 3.10
+
+* Tue Jan 26 2021 Fedora Release Engineering <releng@fedoraproject.org> - 0.10.2-7
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_34_Mass_Rebuild
+
+* Thu Oct 22 2020 Andreas Schneider <asn@redhat.com> - 0.10.2-6
+- Spec file cleanup and improvements
+
+* Tue Jul 28 2020 Fedora Release Engineering <releng@fedoraproject.org> - 0.10.2-5
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_33_Mass_Rebuild
+
+* Mon Jul 13 2020 Tom Stellard <tstellar@redhat.com> - 0.10.2-4
+- Use make macros
+- https://fedoraproject.org/wiki/Changes/UseMakeBuildInstallMacro
+
+* Tue May 26 2020 Miro Hrončok <mhroncok@redhat.com> - 0.10.2-3
+- Rebuilt for Python 3.9
+
+* Wed Jan 29 2020 Fedora Release Engineering <releng@fedoraproject.org> - 0.10.2-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_32_Mass_Rebuild
+
+* Wed Jan 22 2020 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.10.2-1
+- rhbz#1749005 - libtevent-0.10.2 is available
+
+* Wed Sep 11 2019 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.10.1-1
+- rhbz#1749005 - libtevent-0.10.1 is available
+
+* Mon Aug 26 2019 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.10.0-1
+- rhbz#1691300 - libtevent-0.10.0 is available
+- rhbz#1737644 - libldb, libtalloc, libtevent, libtdb: Remove Python 2 subpackages from Fedora 31+
+
+* Mon Aug 19 2019 Miro Hrončok <mhroncok@redhat.com> - 0.9.39-5
+- Rebuilt for Python 3.8
+
+* Thu Jul 25 2019 Fedora Release Engineering <releng@fedoraproject.org> - 0.9.39-4
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_31_Mass_Rebuild
+
+* Fri Jun 14 2019 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.9.39-3
+- rhbz#1718113 - samba fail to build with Python 3.8
+  AttributeError: module 'time' has no attribute 'clock'
+
+* Mon Jun 03 2019 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.9.39-2
+- rhbz#1711638 - fails to build with Python 3.8.0a4
+
+* Tue Feb 26 2019 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.9.39-1
+- rhbz#1683186 - New upstream release 0.9.39
+
+* Fri Feb 01 2019 Fedora Release Engineering <releng@fedoraproject.org> - 0.9.38-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_30_Mass_Rebuild
+
+* Thu Jan 17 2019 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.9.38-1
+- New upstream release 0.9.38
+
+* Fri Jul 13 2018 Jakub Hrozek <jhrozek@redhat.com> - 0.9.37-2
+- Drop the unneeded ABI hide patch
+
+* Thu Jul 12 2018 Jakub Hrozek <jhrozek@redhat.com> - 0.9.37-1
+- New upstream release 0.9.37
+- Apply a patch to hide local ABI symbols to avoid issues with new binutils
+- Patch the waf script to explicitly call python2 as "env python" doesn't
+  yield py2 anymore
+
+* Tue Jun 19 2018 Miro Hrončok <mhroncok@redhat.com> - 0.9.36-3
+- Rebuilt for Python 3.7
+
+* Tue Jun 19 2018 Miro Hrončok <mhroncok@redhat.com> - 0.9.36-2
+- Rebuilt for Python 3.7
+
+* Mon Feb 26 2018 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.9.36-1
+- rhbz#1548613 New upstream release 0.9.36
+
+* Wed Feb 07 2018 Fedora Release Engineering <releng@fedoraproject.org> - 0.9.35-3
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_28_Mass_Rebuild
+
+* Sat Jan 20 2018 Björn Esser <besser82@fedoraproject.org> - 0.9.35-2
+- Rebuilt for switch to libxcrypt
+
+* Sat Jan 13 2018 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.9.35-1
+- rhbz#1534134 New upstream release 0.9.35
+
+* Tue Jan 09 2018 Iryna Shcherbina <ishcherb@redhat.com> - 0.9.34-4
+- Update Python 2 dependency declarations to new packaging standards
+  (See https://fedoraproject.org/wiki/FinalizingFedoraSwitchtoPython3)
+
+* Thu Nov 30 2017 Merlin Mathesius <mmathesi@redhat.com> - 0.9.34-3
+- Cleanup spec file conditionals
+
+* Thu Nov 30 2017 Lukas Slebodnik <lslebodn@fedoraproject.org> - 0.9.34-2
+- Update spec file conditionals
+
+* Tue Nov 14 2017 Lukas Slebodnik <lslebodn@redhat.com> - 0.9.34-1
+- New upstream release 0.9.34
+
+* Thu Aug 03 2017 Fedora Release Engineering <releng@fedoraproject.org> - 0.9.33-3
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_27_Binutils_Mass_Rebuild
+
+* Wed Jul 26 2017 Fedora Release Engineering <releng@fedoraproject.org> - 0.9.33-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_27_Mass_Rebuild
+
+* Mon Jul 24 2017 Lukas Slebodnik <lslebodn@redhat.com> - 0.9.33-1
+- New upstream release 0.9.33
+
+* Fri Jun 23 2017 Lukas Slebodnik <lslebodn@redhat.com> - 0.9.32-1
+- New upstream release 0.9.32
+
+* Fri Mar 10 2017 Lukas Slebodnik <lslebodn@redhat.org> - 0.9.31-4
+- Fix configure detection with strict CFLAGS - rhbz#1401231
+- Fix few fedora packaging violations - rhbz#1401226
+
+* Fri Feb 10 2017 Fedora Release Engineering <releng@fedoraproject.org> - 0.9.31-3
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_26_Mass_Rebuild
+
+* Mon Dec 19 2016 Miro Hrončok <mhroncok@redhat.com> - 0.9.31-2
+- Rebuild for Python 3.6
+
+* Fri Oct  7 2016 Jakub Hrozek <jhrozek@redhat.com> - 0.9.31-1
+- New upstream release 0.9.31
+
+* Mon Aug 29 2016 Jakub Hrozek <jhrozek@redhat.com> - 0.9.30-1
+- New upstream release 0.9.30
+
+* Thu Jul 28 2016 Jakub Hrozek <jhrozek@redhat.com> - 0.9.29-1
+- New upstream release 0.9.29
+
+* Tue Jul 19 2016 Fedora Release Engineering <rel-eng@lists.fedoraproject.org> - 0.9.28-3
+- https://fedoraproject.org/wiki/Changes/Automatic_Provides_for_Python_RPM_Packages
+
+* Thu Apr 21 2016 Petr Viktorin <pviktori@redhat.com> - 0.9.28-2
+- Build Python 3 package
+- Resolves: rhbz#1298250 - libtevent: Provide a Python 3 subpackage
+
+* Mon Feb 22 2016 Jakub Hrozek <jhrozek@redhat.com> - 0.9.28-1
+- New upstream release 0.9.28
+
+* Thu Feb 04 2016 Fedora Release Engineering <releng@fedoraproject.org> - 0.9.26-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_24_Mass_Rebuild
+
+* Wed Nov 11 2015 Jakub Hrozek <jhrozek@redhat.com> - 0.9.26-1
+- New upstream release 0.9.26
+
+* Wed Jun 17 2015 Fedora Release Engineering <rel-eng@lists.fedoraproject.org> - 0.9.25-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_23_Mass_Rebuild
 
 * Sun Jun 14 2015 Jakub Hrozek <jhrozek@redhat.com> - 0.9.25-1
-- Resolves: rhbz#1226049 - Rebase libtevent to at least 0.9.22 in RHEL-7.2
+- New upstream release 0.9.25
 
-* Wed Jun  3 2015 Jakub Hrozek <jhrozek@redhat.com> - 0.9.24-1
-- Resolves: rhbz#1226049 - Rebase libtevent to at least 0.9.22 in RHEL-7.2
+* Thu Mar  5 2015 Jakub Hrozek <jhrozek@redhat.com> - 0.9.24-1
+- New upstream release 0.9.24
 
-* Mon Nov 24 2014 Jakub Hrozek <jhrozek@redhat.com> - 0.9.21-3
-- BuildRequire the minimal applicable libtalloc version
-- Resolves: rhbz#1133919 - Rebase libtevent to version 0.9.21 or newer
+* Mon Mar  2 2015 Jakub Hrozek <jhrozek@redhat.com> - 0.9.23-1
+- New upstream release 0.9.23
 
-* Mon Nov 24 2014 Jakub Hrozek <jhrozek@redhat.com> - 0.9.21-2
-- Allow building with RHEL-7.0 libtalloc
-- Resolves: rhbz#1133919 - Rebase libtevent to version 0.9.21 or newer
+* Thu Oct  9 2014 Jakub Hrozek <jhrozek@redhat.com> - 0.9.22-1
+- New upstream release 0.9.22
 
-* Thu Sep 04 2014 Jakub Hrozek <jhrozek@redhat.com> - 0.9.21-1
-- Resolves: rhbz#1133919 - Rebase libtevent to version 0.9.21 or newer
-- removes upstreamed patches
+* Sun Aug 17 2014 Fedora Release Engineering <rel-eng@lists.fedoraproject.org> - 0.9.21-3
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_21_22_Mass_Rebuild
 
-* Fri Jan 24 2014 Daniel Mach <dmach@redhat.com> - 0.9.18-6
-- Mass rebuild 2014-01-24
+* Sat Jun 07 2014 Fedora Release Engineering <rel-eng@lists.fedoraproject.org> - 0.9.21-2
+- Rebuilt for https://fedoraproject.org/wiki/Fedora_21_Mass_Rebuild
 
-* Fri Dec 27 2013 Daniel Mach <dmach@redhat.com> - 0.9.18-5
-- Mass rebuild 2013-12-27
+* Mon Jan 20 2014 Jakub Hrozek <jhrozek@redhat.com> - 0.9.21-1
+- New upstream release 0.9.21
 
-* Thu Aug 08 2013 Jakub Hrozek <jhrozek@redhat.com> - 0.9.18-4
-- Resolves: rhbz#994015 - tevent_loop_wait() never finishes
+* Sun Dec 15 2013 Jakub Hrozek <jhrozek@redhat.com> - 0.9.20-1
+- New upstream release 0.9.20
+
+* Fri Aug 02 2013 Jakub Hrozek <jhrozek@redhat.com> - 0.9.19-1
+- New upstream release 0.9.19
+- Drop upstreamed patch
 
 * Mon Jul 01 2013 Stephen Gallagher <sgallagh@redhat.com> - 0.9.18-3
 - Make the dependency requirements arch-specific
@@ -272,5 +469,7 @@ rm -rf $RPM_BUILD_ROOT
 * Wed Sep 16 2009 Simo Sorce <ssorce@redhat.com> - 0.9.8-2
 - Fix abi compatibility with 0.9.3
 
-* Sat Sep 8 2009 Simo Sorce <ssorce@redhat.com> - 0.9.8-1
+* Tue Sep 8 2009 Simo Sorce <ssorce@redhat.com> - 0.9.8-1
 - First independent release for tevent 0.9.8
+
+## END: Generated by rpmautospec
