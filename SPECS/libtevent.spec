@@ -8,7 +8,7 @@
 
 Name:           libtevent
 Version:        0.17.1
-Release: %{?xsrel}%{?dist}
+Release: %{?xsrel}~XCPNG2698.2%{?dist}
 Summary:        The tevent library
 License:        LGPL-3.0-or-later
 URL:            http://tevent.samba.org/
